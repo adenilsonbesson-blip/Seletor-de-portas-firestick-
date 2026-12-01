@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Portas TV</string>
+    <string name="subtitle_fire_stick">Seletor de Entradas • Fire TV &amp; Android TV</string>
+    <string name="hint_press_three_lines">Pressione ≡ (3 risquinhos) no controle</string>
+    <string name="action_open_quick_menu">Menu ≡</string>
+    <string name="action_settings">Configurar TV</string>
+    <string name="action_system_inputs">Seletor do Sistema</string>
+    <string name="quick_menu_title">Selecionar Porta da TV</string>
+    <string name="quick_menu_subtitle">Use as setas do controle e pressione OK</string>
+    <string name="status_connected">Conectado</string>
+    <string name="status_standby">Em espera</string>
+    <string name="status_disconnected">Desconectado</string>
+    <string name="status_ready">Disponível</string>
+</resources>

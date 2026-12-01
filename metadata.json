@@ -1,0 +1,6 @@
+{
+  "name": "Portas TV",
+  "description": "Seletor de portas da TV (HDMI, HDMI 2, USB, TV e outras) compativel com Amazon Fire TV Stick e Android TV via botao de 3 risquinhos (Menu).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
