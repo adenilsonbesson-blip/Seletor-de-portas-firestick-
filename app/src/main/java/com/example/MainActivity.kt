@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         TvPortsScreen(
           uiState = uiState,
+          onHardwareKeyDown = { keyCode -> viewModel.onHardwareKeyDown(keyCode) },
           onSelectPort = { viewModel.selectPort(it) },
           onToggleQuickMenu = { viewModel.onThreeLinesMenuPressed() },
           onDismissQuickMenu = { viewModel.setQuickMenuOpen(false) },
@@ -52,12 +53,10 @@ class MainActivity : ComponentActivity() {
     viewModel.refreshHardware()
   }
 
-  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-      if (viewModel.onHardwareKeyDown(event.keyCode)) {
-        return true
-      }
+  override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    if (event.repeatCount == 0 && viewModel.onHardwareKeyDown(keyCode)) {
+      return true
     }
-    return super.dispatchKeyEvent(event)
+    return super.onKeyDown(keyCode, event)
   }
 }

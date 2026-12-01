@@ -57,6 +57,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -93,6 +96,7 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun TvPortsScreen(
   uiState: TvPortsUiState,
+  onHardwareKeyDown: (Int) -> Boolean,
   onSelectPort: (TvPort) -> Unit,
   onToggleQuickMenu: () -> Unit,
   onDismissQuickMenu: () -> Unit,
@@ -118,7 +122,21 @@ fun TvPortsScreen(
     }
   }
 
-  Box(modifier = Modifier.fillMaxSize().background(ObsidianDeep)) {
+  Box(
+    modifier =
+      Modifier.fillMaxSize()
+        .background(ObsidianDeep)
+        .onPreviewKeyEvent { keyEvent ->
+          if (
+            keyEvent.type == KeyEventType.KeyDown &&
+              keyEvent.nativeKeyEvent.repeatCount == 0
+          ) {
+            onHardwareKeyDown(keyEvent.nativeKeyEvent.keyCode)
+          } else {
+            false
+          }
+        }
+  ) {
     // Atmospheric generated circuit backdrop
     Image(
       painter = painterResource(id = R.drawable.img_tv_banner_bg_1796085385723),

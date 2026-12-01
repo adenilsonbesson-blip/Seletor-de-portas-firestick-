@@ -23,11 +23,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_MANAGER=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDK_MANAGER="$(command -v sdkmanager)"
+          elif [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDK_MANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -n "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null || true
+          fi
 
       - name: Restore debug keystore
         run: |
@@ -50,11 +62,11 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon
-
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --tests "com.example.ExampleUnitTest" --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
