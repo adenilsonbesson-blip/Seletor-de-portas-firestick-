@@ -3,6 +3,7 @@ package com.example
 import com.example.hardware.TvHardwareController
 import com.example.model.DefaultTvPorts
 import com.example.model.PortType
+import com.example.model.RemoteCommand
 import com.example.model.TvPort
 import com.example.model.TvPortsUiState
 import org.junit.Assert.assertEquals
@@ -40,6 +41,26 @@ class ExampleUnitTest {
       "http://192.168.1.50:8060",
       TvHardwareController.normalizeHttpBase("192.168.1.50", 8060),
     )
+  }
+
+  @Test
+  fun `remote key builders map all fire stick buttons accurately`() {
+    assertEquals("VolumeUp", TvHardwareController.buildRokuRemoteKey(RemoteCommand.VOLUME_UP))
+    assertEquals("VolumeDown", TvHardwareController.buildRokuRemoteKey(RemoteCommand.VOLUME_DOWN))
+    assertEquals("VolumeMute", TvHardwareController.buildRokuRemoteKey(RemoteCommand.VOLUME_MUTE))
+    assertEquals("Play", TvHardwareController.buildRokuRemoteKey(RemoteCommand.MEDIA_PLAY_PAUSE))
+    assertEquals("Rev", TvHardwareController.buildRokuRemoteKey(RemoteCommand.MEDIA_REWIND))
+    assertEquals("Fwd", TvHardwareController.buildRokuRemoteKey(RemoteCommand.MEDIA_FAST_FORWARD))
+    assertEquals("Power", TvHardwareController.buildRokuRemoteKey(RemoteCommand.TV_POWER))
+    assertEquals("Home", TvHardwareController.buildRokuRemoteKey(RemoteCommand.TV_HOME))
+    assertEquals("Back", TvHardwareController.buildRokuRemoteKey(RemoteCommand.TV_BACK))
+    assertEquals("ChannelUp", TvHardwareController.buildRokuRemoteKey(RemoteCommand.CHANNEL_UP))
+    assertEquals("ChannelDown", TvHardwareController.buildRokuRemoteKey(RemoteCommand.CHANNEL_DOWN))
+
+    assertEquals("PlayPause", TvHardwareController.buildPhilipsRemoteKey(RemoteCommand.MEDIA_PLAY_PAUSE))
+    assertEquals("Standby", TvHardwareController.buildPhilipsRemoteKey(RemoteCommand.TV_POWER))
+    assertEquals("/sony/audio", TvHardwareController.buildSonyRemotePayload(RemoteCommand.VOLUME_UP).first)
+    assertEquals("/sony/system", TvHardwareController.buildSonyRemotePayload(RemoteCommand.TV_POWER).first)
   }
 
   @Test

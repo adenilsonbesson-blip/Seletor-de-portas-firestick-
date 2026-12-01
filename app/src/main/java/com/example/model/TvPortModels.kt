@@ -84,6 +84,23 @@ data class HardwareEnvironmentStatus(
   val hasSystemInputPicker: Boolean = false,
 )
 
+enum class RemoteCommand(val label: String) {
+  MENU_THREE_LINES("Menu ≡ (3 Risquinhos)"),
+  PORT_PREV("Porta Anterior"),
+  PORT_NEXT("Próxima Porta"),
+  VOLUME_UP("Volume +"),
+  VOLUME_DOWN("Volume -"),
+  VOLUME_MUTE("Mudo"),
+  MEDIA_REWIND("Retroceder <<"),
+  MEDIA_PLAY_PAUSE("Play / Pause"),
+  MEDIA_FAST_FORWARD("Avançar >>"),
+  TV_POWER("Power TV"),
+  TV_HOME("Início / Home"),
+  TV_BACK("Voltar"),
+  CHANNEL_UP("Canal +"),
+  CHANNEL_DOWN("Canal -"),
+}
+
 data class SwitchFeedback(
   val portId: String,
   val portLabel: String,
@@ -100,9 +117,12 @@ data class TvPortsUiState(
   val hardwareStatus: HardwareEnvironmentStatus = HardwareEnvironmentStatus(),
   val isQuickMenuOpen: Boolean = false,
   val isSettingsOpen: Boolean = false,
+  val isRemoteControlOpen: Boolean = false,
   val editingPort: TvPort? = null,
   val isAddingCustomPort: Boolean = false,
   val lastRemoteKeyLabel: String? = null,
+  val volumePercent: Int = 50,
+  val isMuted: Boolean = false,
   val switchFeedback: SwitchFeedback? = null,
   val isSwitching: Boolean = false,
 ) {

@@ -6,15 +6,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.usb.UsbManager
+import android.media.AudioManager
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
 import android.os.Build
+import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.view.KeyEvent
 import com.example.model.ConnectionState
 import com.example.model.HardwareEnvironmentStatus
 import com.example.model.PortType
+import com.example.model.RemoteCommand
 import com.example.model.SmartTvBrand
 import com.example.model.SmartTvConfig
 import com.example.model.SwitchFeedback
@@ -466,6 +470,176 @@ class TvHardwareController(private val context: Context) {
     }
   }
 
+  fun readAudioStatus(): Pair<Int, Boolean> {
+    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    if (audioManager == null) return 50 to false
+    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val percent = ((current * 100f) / max).toInt().coerceIn(0, 100)
+    val muted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
+    return percent to muted
+  }
+
+  suspend fun executeRemoteCommand(
+    command: RemoteCommand,
+    config: SmartTvConfig,
+    activePortId: String,
+  ): SwitchFeedback {
+    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    var localHandled = false
+
+    when (command) {
+      RemoteCommand.VOLUME_UP -> {
+        audioManager?.adjustStreamVolume(
+          AudioManager.STREAM_MUSIC,
+          AudioManager.ADJUST_RAISE,
+          AudioManager.FLAG_SHOW_UI,
+        )
+        localHandled = true
+      }
+      RemoteCommand.VOLUME_DOWN -> {
+        audioManager?.adjustStreamVolume(
+          AudioManager.STREAM_MUSIC,
+          AudioManager.ADJUST_LOWER,
+          AudioManager.FLAG_SHOW_UI,
+        )
+        localHandled = true
+      }
+      RemoteCommand.VOLUME_MUTE -> {
+        audioManager?.adjustStreamVolume(
+          AudioManager.STREAM_MUSIC,
+          AudioManager.ADJUST_TOGGLE_MUTE,
+          AudioManager.FLAG_SHOW_UI,
+        )
+        localHandled = true
+      }
+      RemoteCommand.MEDIA_REWIND -> {
+        dispatchMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_REWIND)
+        localHandled = true
+      }
+      RemoteCommand.MEDIA_PLAY_PAUSE -> {
+        dispatchMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        localHandled = true
+      }
+      RemoteCommand.MEDIA_FAST_FORWARD -> {
+        dispatchMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+        localHandled = true
+      }
+      RemoteCommand.TV_HOME -> {
+        // Also try system HOME only when user triggers TV_HOME from remote HUD
+        localHandled = false
+      }
+      else -> Unit
+    }
+
+    if (config.brand != SmartTvBrand.AUTO_SYSTEM_ONLY && config.tvIp.isNotBlank()) {
+      val lanResult = sendSmartTvRemoteCommand(command, config)
+      if (lanResult.isSuccess) {
+        return SwitchFeedback(
+          portId = activePortId,
+          portLabel = command.label,
+          methodUsed = "Controle Remoto + Wi-Fi",
+          message = "Comando '${command.label}' executado e enviado para a TV (${config.tvIp}).",
+          isSuccess = true,
+        )
+      } else if (!localHandled) {
+        val reason = lanResult.exceptionOrNull()?.message ?: "Falha na conexão"
+        return SwitchFeedback(
+          portId = activePortId,
+          portLabel = command.label,
+          methodUsed = "Smart TV Wi-Fi",
+          message = "Falha ao enviar '${command.label}' para ${config.tvIp}: $reason",
+          isSuccess = false,
+        )
+      }
+    }
+
+    return if (localHandled) {
+      val (vol, muted) = readAudioStatus()
+      val detail =
+        when (command) {
+          RemoteCommand.VOLUME_UP,
+          RemoteCommand.VOLUME_DOWN,
+          RemoteCommand.VOLUME_MUTE ->
+            if (muted) "Áudio silenciado (Mudo)." else "Volume atual: $vol%."
+          else -> "Comando de mídia '${command.label}' enviado ao reprodutor."
+        }
+      SwitchFeedback(
+        portId = activePortId,
+        portLabel = command.label,
+        methodUsed = "Áudio / Mídia Fire TV",
+        message = detail,
+        isSuccess = true,
+      )
+    } else {
+      SwitchFeedback(
+        portId = activePortId,
+        portLabel = command.label,
+        methodUsed = "Controle Remoto TV",
+        message =
+          "'${command.label}' pronto. Para controlar energia, home ou canais da TV externa, configure o IP da Smart TV.",
+        isSuccess = true,
+      )
+    }
+  }
+
+  private fun dispatchMediaKey(audioManager: AudioManager?, keyCode: Int) {
+    if (audioManager == null) return
+    val now = SystemClock.uptimeMillis()
+    audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+    audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+  }
+
+  private suspend fun sendSmartTvRemoteCommand(
+    command: RemoteCommand,
+    config: SmartTvConfig,
+  ): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val ip = config.tvIp.trim()
+      when (config.brand) {
+        SmartTvBrand.ROKU_TCL_PHILCO ->
+          runCatching {
+            val base = normalizeHttpBase(ip, 8060)
+            val key = buildRokuRemoteKey(command)
+            val request =
+              Request.Builder().url("$base/keypress/$key").post("".toRequestBody(null)).build()
+            httpClient.newCall(request).execute().use { response ->
+              if (!response.isSuccessful) error("ECP HTTP ${response.code}")
+            }
+          }
+        SmartTvBrand.PHILIPS_JOINTSPACE ->
+          runCatching {
+            val base = normalizeHttpBase(ip, 1925)
+            val body = JSONObject().put("key", buildPhilipsRemoteKey(command)).toString()
+            val request =
+              Request.Builder()
+                .url("$base/6/input/key")
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+              if (!response.isSuccessful) error("Philips HTTP ${response.code}")
+            }
+          }
+        SmartTvBrand.SONY_BRAVIA ->
+          runCatching {
+            val base = normalizeHttpBase(ip, 80)
+            val (endpoint, payload) = buildSonyRemotePayload(command)
+            val builder =
+              Request.Builder()
+                .url("$base$endpoint")
+                .post(payload.toRequestBody("application/json".toMediaType()))
+            if (config.preSharedKey.isNotBlank()) {
+              builder.header("X-Auth-PSK", config.preSharedKey.trim())
+            }
+            httpClient.newCall(builder.build()).execute().use { response ->
+              if (!response.isSuccessful) error("Bravia HTTP ${response.code}")
+            }
+          }
+        SmartTvBrand.CUSTOM_WEBHOOK,
+        SmartTvBrand.AUTO_SYSTEM_ONLY -> Result.failure(IllegalStateException("Sem Wi-Fi configurado"))
+      }
+    }
+
   companion object {
     fun normalizeHttpBase(ipOrHost: String, defaultPort: Int): String {
       val cleaned = ipOrHost.trim().removeSuffix("/")
@@ -498,6 +672,64 @@ class TvHardwareController(private val context: Context) {
         PortType.USB -> "extInput:hdmi?port=1"
         PortType.DISPLAY_PORT,
         PortType.CUSTOM -> "extInput:hdmi?port=${port.portNumber.coerceAtLeast(1)}"
+      }
+    }
+
+    fun buildRokuRemoteKey(command: RemoteCommand): String {
+      return when (command) {
+        RemoteCommand.MENU_THREE_LINES -> "Info"
+        RemoteCommand.PORT_PREV -> "Left"
+        RemoteCommand.PORT_NEXT -> "Right"
+        RemoteCommand.VOLUME_UP -> "VolumeUp"
+        RemoteCommand.VOLUME_DOWN -> "VolumeDown"
+        RemoteCommand.VOLUME_MUTE -> "VolumeMute"
+        RemoteCommand.MEDIA_REWIND -> "Rev"
+        RemoteCommand.MEDIA_PLAY_PAUSE -> "Play"
+        RemoteCommand.MEDIA_FAST_FORWARD -> "Fwd"
+        RemoteCommand.TV_POWER -> "Power"
+        RemoteCommand.TV_HOME -> "Home"
+        RemoteCommand.TV_BACK -> "Back"
+        RemoteCommand.CHANNEL_UP -> "ChannelUp"
+        RemoteCommand.CHANNEL_DOWN -> "ChannelDown"
+      }
+    }
+
+    fun buildPhilipsRemoteKey(command: RemoteCommand): String {
+      return when (command) {
+        RemoteCommand.MENU_THREE_LINES -> "Source"
+        RemoteCommand.PORT_PREV -> "CursorLeft"
+        RemoteCommand.PORT_NEXT -> "CursorRight"
+        RemoteCommand.VOLUME_UP -> "VolumeUp"
+        RemoteCommand.VOLUME_DOWN -> "VolumeDown"
+        RemoteCommand.VOLUME_MUTE -> "Mute"
+        RemoteCommand.MEDIA_REWIND -> "Rewind"
+        RemoteCommand.MEDIA_PLAY_PAUSE -> "PlayPause"
+        RemoteCommand.MEDIA_FAST_FORWARD -> "FastForward"
+        RemoteCommand.TV_POWER -> "Standby"
+        RemoteCommand.TV_HOME -> "Home"
+        RemoteCommand.TV_BACK -> "Back"
+        RemoteCommand.CHANNEL_UP -> "ChannelStepUp"
+        RemoteCommand.CHANNEL_DOWN -> "ChannelStepDown"
+      }
+    }
+
+    fun buildSonyRemotePayload(command: RemoteCommand): Pair<String, String> {
+      return when (command) {
+        RemoteCommand.VOLUME_UP ->
+          "/sony/audio" to
+            """{"method":"setAudioVolume","id":1,"version":"1.0","params":[{"target":"speaker","volume":"+1"}]}"""
+        RemoteCommand.VOLUME_DOWN ->
+          "/sony/audio" to
+            """{"method":"setAudioVolume","id":1,"version":"1.0","params":[{"target":"speaker","volume":"-1"}]}"""
+        RemoteCommand.VOLUME_MUTE ->
+          "/sony/audio" to
+            """{"method":"setAudioMute","id":1,"version":"1.0","params":[{"status":true}]}"""
+        RemoteCommand.TV_POWER ->
+          "/sony/system" to
+            """{"method":"setPowerStatus","id":1,"version":"1.0","params":[{"status":false}]}"""
+        else ->
+          "/sony/avContent" to
+            """{"method":"setPlayContent","id":1,"version":"1.0","params":[{"uri":"tv:dvbt"}]}"""
       }
     }
   }

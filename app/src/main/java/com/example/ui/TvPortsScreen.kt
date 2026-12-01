@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -69,12 +70,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.MenuButtonBehavior
+import com.example.model.RemoteCommand
 import com.example.model.SmartTvBrand
 import com.example.model.SwitchFeedback
 import com.example.model.TvPort
 import com.example.model.TvPortsUiState
 import com.example.ui.components.EditPortModal
 import com.example.ui.components.QuickInputMenuOverlay
+import com.example.ui.components.RemoteControlModal
 import com.example.ui.components.SmartTvSettingsModal
 import com.example.ui.components.TvActionChip
 import com.example.ui.components.TvPortCard
@@ -98,9 +101,12 @@ fun TvPortsScreen(
   uiState: TvPortsUiState,
   onHardwareKeyDown: (Int) -> Boolean,
   onSelectPort: (TvPort) -> Unit,
+  onRemoteCommand: (RemoteCommand) -> Unit,
   onToggleQuickMenu: () -> Unit,
   onDismissQuickMenu: () -> Unit,
   onOpenSystemPicker: () -> Unit,
+  onOpenRemoteControl: () -> Unit,
+  onCloseRemoteControl: () -> Unit,
   onOpenSettings: () -> Unit,
   onCloseSettings: () -> Unit,
   onSaveSettings: (com.example.model.SmartTvConfig) -> Unit,
@@ -197,6 +203,7 @@ fun TvPortsScreen(
             uiState = uiState,
             isCompact = !isMediumScreen,
             onToggleQuickMenu = onToggleQuickMenu,
+            onOpenRemoteControl = onOpenRemoteControl,
             onOpenSettings = onOpenSettings,
             onStartAddCustomPort = onStartAddCustomPort,
             onOpenSystemPicker = onOpenSystemPicker,
@@ -239,6 +246,27 @@ fun TvPortsScreen(
       onDismiss = onDismissQuickMenu,
     )
 
+    // Full Remote Control Modal (all Fire Stick remote buttons)
+    if (uiState.isRemoteControlOpen) {
+      RemoteControlModal(
+        ports = uiState.enabledPorts,
+        activePortId = uiState.activePortId,
+        volumePercent = uiState.volumePercent,
+        isMuted = uiState.isMuted,
+        lastRemoteKeyLabel = uiState.lastRemoteKeyLabel,
+        onRemoteCommand = onRemoteCommand,
+        onSelectPort = { port ->
+          onSelectPort(port)
+          onCloseRemoteControl()
+        },
+        onOpenSettings = {
+          onCloseRemoteControl()
+          onOpenSettings()
+        },
+        onDismiss = onCloseRemoteControl,
+      )
+    }
+
     // Settings Modal
     if (uiState.isSettingsOpen) {
       SmartTvSettingsModal(
@@ -270,6 +298,7 @@ private fun HeaderSection(
   uiState: TvPortsUiState,
   isCompact: Boolean,
   onToggleQuickMenu: () -> Unit,
+  onOpenRemoteControl: () -> Unit,
   onOpenSettings: () -> Unit,
   onStartAddCustomPort: () -> Unit,
   onOpenSystemPicker: () -> Unit,
@@ -361,6 +390,13 @@ private fun HeaderSection(
         filled = true,
         testTag = "open_quick_menu_button",
         onClick = onToggleQuickMenu,
+      )
+      TvActionChip(
+        label = "Controle Remoto",
+        icon = Icons.Rounded.SettingsRemote,
+        accentColor = CyanElectric,
+        testTag = "open_remote_control_button",
+        onClick = onOpenRemoteControl,
       )
       TvActionChip(
         label = "Nova Porta",

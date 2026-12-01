@@ -11,6 +11,7 @@ import com.example.model.ConnectionState
 import com.example.model.DefaultTvPorts
 import com.example.model.MenuButtonBehavior
 import com.example.model.PortType
+import com.example.model.RemoteCommand
 import com.example.model.SmartTvConfig
 import com.example.model.SwitchFeedback
 import com.example.model.TvPort
@@ -31,7 +32,13 @@ class TvPortsViewModel(application: Application) : AndroidViewModel(application)
 
   private val _uiState =
     MutableStateFlow(
-      TvPortsUiState(hardwareStatus = hardwareController.inspectEnvironment())
+      hardwareController.readAudioStatus().let { (vol, muted) ->
+        TvPortsUiState(
+          hardwareStatus = hardwareController.inspectEnvironment(),
+          volumePercent = vol,
+          isMuted = muted,
+        )
+      }
     )
   val uiState: StateFlow<TvPortsUiState> = _uiState.asStateFlow()
 
@@ -134,8 +141,8 @@ class TvPortsViewModel(application: Application) : AndroidViewModel(application)
   }
 
   /**
-   * Handles hardware key presses from the Amazon Fire TV Stick remote.
-   * Returns true if the key event was consumed.
+   * Handles all hardware key presses from the Amazon Fire TV Stick / Android TV remote.
+   * Returns true if the key event was consumed, or false to let Compose handle D-pad/Back focus.
    */
   fun onHardwareKeyDown(keyCode: Int): Boolean {
     return when (keyCode) {
@@ -143,7 +150,7 @@ class TvPortsViewModel(application: Application) : AndroidViewModel(application)
       KeyEvent.KEYCODE_TV_INPUT -> {
         val label =
           if (keyCode == KeyEvent.KEYCODE_MENU) {
-            "Tecla ≡ (3 Risquinhos / Menu)"
+            "≡ Menu (3 Risquinhos)"
           } else {
             "Tecla TV Input"
           }
@@ -152,11 +159,210 @@ class TvPortsViewModel(application: Application) : AndroidViewModel(application)
         true
       }
       KeyEvent.KEYCODE_SETTINGS -> {
-        flashRemoteKeyLabel("Tecla Configurações")
+        flashRemoteKeyLabel("⚙ Configurações")
         openSettings()
         true
       }
+      KeyEvent.KEYCODE_INFO,
+      KeyEvent.KEYCODE_GUIDE,
+      KeyEvent.KEYCODE_HELP -> {
+        flashRemoteKeyLabel("ⓘ Guia do Controle")
+        _uiState.update {
+          it.copy(
+            isRemoteControlOpen = !it.isRemoteControlOpen,
+            isQuickMenuOpen = false,
+            isSettingsOpen = false,
+          )
+        }
+        true
+      }
+      KeyEvent.KEYCODE_SEARCH -> {
+        flashRemoteKeyLabel("🔍 Atualizar & Buscar")
+        refreshHardware()
+        _uiState.update { it.copy(isQuickMenuOpen = true) }
+        true
+      }
+      KeyEvent.KEYCODE_CHANNEL_UP,
+      KeyEvent.KEYCODE_PAGE_UP -> {
+        flashRemoteKeyLabel("CH + • Próxima Porta")
+        switchRelativePort(+1)
+        true
+      }
+      KeyEvent.KEYCODE_CHANNEL_DOWN,
+      KeyEvent.KEYCODE_PAGE_DOWN -> {
+        flashRemoteKeyLabel("CH - • Porta Anterior")
+        switchRelativePort(-1)
+        true
+      }
+      KeyEvent.KEYCODE_VOLUME_UP -> {
+        flashRemoteKeyLabel("🔊 Volume +")
+        executeRemoteCommand(RemoteCommand.VOLUME_UP)
+        true
+      }
+      KeyEvent.KEYCODE_VOLUME_DOWN -> {
+        flashRemoteKeyLabel("🔉 Volume -")
+        executeRemoteCommand(RemoteCommand.VOLUME_DOWN)
+        true
+      }
+      KeyEvent.KEYCODE_VOLUME_MUTE -> {
+        flashRemoteKeyLabel("🔇 Mudo")
+        executeRemoteCommand(RemoteCommand.VOLUME_MUTE)
+        true
+      }
+      KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+      KeyEvent.KEYCODE_MEDIA_PLAY,
+      KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+        flashRemoteKeyLabel("▶⏸ Play / Pause")
+        executeRemoteCommand(RemoteCommand.MEDIA_PLAY_PAUSE)
+        true
+      }
+      KeyEvent.KEYCODE_MEDIA_REWIND,
+      KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+        if (_uiState.value.isQuickMenuOpen) {
+          flashRemoteKeyLabel("⏪ Porta Anterior")
+          switchRelativePort(-1)
+        } else {
+          flashRemoteKeyLabel("⏪ Retroceder")
+          executeRemoteCommand(RemoteCommand.MEDIA_REWIND)
+        }
+        true
+      }
+      KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+      KeyEvent.KEYCODE_MEDIA_NEXT -> {
+        if (_uiState.value.isQuickMenuOpen) {
+          flashRemoteKeyLabel("⏩ Próxima Porta")
+          switchRelativePort(+1)
+        } else {
+          flashRemoteKeyLabel("⏩ Avançar")
+          executeRemoteCommand(RemoteCommand.MEDIA_FAST_FORWARD)
+        }
+        true
+      }
+      KeyEvent.KEYCODE_MEDIA_STOP -> {
+        flashRemoteKeyLabel("⏹ Parar Mídia")
+        executeRemoteCommand(RemoteCommand.MEDIA_PLAY_PAUSE)
+        true
+      }
+      KeyEvent.KEYCODE_TV_POWER -> {
+        flashRemoteKeyLabel("⏻ Power TV")
+        executeRemoteCommand(RemoteCommand.TV_POWER)
+        true
+      }
+      in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> {
+        val index = keyCode - KeyEvent.KEYCODE_1
+        flashRemoteKeyLabel("Tecla ${index + 1}")
+        selectPortByIndex(index)
+        true
+      }
+      in KeyEvent.KEYCODE_NUMPAD_1..KeyEvent.KEYCODE_NUMPAD_9 -> {
+        val index = keyCode - KeyEvent.KEYCODE_NUMPAD_1
+        flashRemoteKeyLabel("Tecla ${index + 1}")
+        selectPortByIndex(index)
+        true
+      }
+      KeyEvent.KEYCODE_DPAD_UP -> {
+        flashRemoteKeyLabel("▲ Seta Cima")
+        false
+      }
+      KeyEvent.KEYCODE_DPAD_DOWN -> {
+        flashRemoteKeyLabel("▼ Seta Baixo")
+        false
+      }
+      KeyEvent.KEYCODE_DPAD_LEFT -> {
+        flashRemoteKeyLabel("◀ Seta Esquerda")
+        false
+      }
+      KeyEvent.KEYCODE_DPAD_RIGHT -> {
+        flashRemoteKeyLabel("▶ Seta Direita")
+        false
+      }
+      KeyEvent.KEYCODE_DPAD_CENTER,
+      KeyEvent.KEYCODE_ENTER,
+      KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+        flashRemoteKeyLabel("⏺ OK / Selecionar")
+        false
+      }
+      KeyEvent.KEYCODE_BACK -> {
+        flashRemoteKeyLabel("↩ Voltar")
+        false
+      }
       else -> false
+    }
+  }
+
+  fun openRemoteControl() {
+    _uiState.update {
+      it.copy(
+        isRemoteControlOpen = true,
+        isQuickMenuOpen = false,
+        isSettingsOpen = false,
+      )
+    }
+  }
+
+  fun closeRemoteControl() {
+    _uiState.update { it.copy(isRemoteControlOpen = false) }
+  }
+
+  fun executeRemoteCommand(command: RemoteCommand) {
+    when (command) {
+      RemoteCommand.MENU_THREE_LINES -> {
+        _uiState.update { it.copy(isRemoteControlOpen = false) }
+        onThreeLinesMenuPressed()
+      }
+      RemoteCommand.PORT_PREV -> switchRelativePort(-1)
+      RemoteCommand.PORT_NEXT -> switchRelativePort(+1)
+      RemoteCommand.TV_BACK -> {
+        val current = _uiState.value
+        if (current.isQuickMenuOpen || current.isSettingsOpen || current.isRemoteControlOpen) {
+          _uiState.update {
+            it.copy(
+              isQuickMenuOpen = false,
+              isSettingsOpen = false,
+              isRemoteControlOpen = false,
+            )
+          }
+        } else {
+          dispatchRemoteToHardware(command)
+        }
+      }
+      else -> dispatchRemoteToHardware(command)
+    }
+  }
+
+  private fun dispatchRemoteToHardware(command: RemoteCommand) {
+    viewModelScope.launch {
+      val current = _uiState.value
+      val feedback =
+        hardwareController.executeRemoteCommand(
+          command = command,
+          config = current.smartTvConfig,
+          activePortId = current.activePortId,
+        )
+      val (vol, muted) = hardwareController.readAudioStatus()
+      _uiState.update {
+        it.copy(
+          volumePercent = vol,
+          isMuted = muted,
+          switchFeedback = feedback,
+        )
+      }
+    }
+  }
+
+  private fun switchRelativePort(delta: Int) {
+    val current = _uiState.value
+    val enabled = current.enabledPorts
+    if (enabled.isEmpty()) return
+    val currentIdx = enabled.indexOfFirst { it.id == current.activePortId }.coerceAtLeast(0)
+    val nextIdx = ((currentIdx + delta) % enabled.size + enabled.size) % enabled.size
+    selectPort(enabled[nextIdx], closeMenu = false)
+  }
+
+  private fun selectPortByIndex(index: Int) {
+    val enabled = _uiState.value.enabledPorts
+    if (index in enabled.indices) {
+      selectPort(enabled[index], closeMenu = true)
     }
   }
 
